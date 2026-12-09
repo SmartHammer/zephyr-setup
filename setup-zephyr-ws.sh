@@ -337,26 +337,48 @@ else
   [[ -x "$CC_BIN" ]] || die "SDK install finished but compiler is missing: $CC_BIN"
 fi
 
-# --------------------------------------------------------- 9. activate.sh
-cat > "$WS/activate.sh" <<EOF
-# Source this file:  source "$WS/activate.sh"
-# Sets up the isolated Zephyr environment for this workspace only.
-export ZEPHYR_WS="$WS"
-source "\$ZEPHYR_WS/.venv/bin/activate"
+# --------------------------------------------------------- 9. activation
+# A plain `source .venv/bin/activate` must be enough, so the Zephyr environment
+# is appended to the venv's own activate script. The block is replaced on every
+# run (idempotent). The workspace root is derived from $VIRTUAL_ENV.
+sed -i '/^# >>> zephyr-ws-env/,/^# <<< zephyr-ws-env/d' "$VENV/bin/activate"
+cat >> "$VENV/bin/activate" <<EOF
+
+# >>> zephyr-ws-env (added by setup-zephyr-ws.sh; replaced on re-run)
+export ZEPHYR_WS="\$(cd "\$VIRTUAL_ENV/.." && pwd)"
 export ZEPHYR_BASE="\$ZEPHYR_WS/zephyr"
-export ZEPHYR_SDK_INSTALL_DIR="$SDK_DIR"
+export ZEPHYR_SDK_INSTALL_DIR="\$ZEPHYR_WS/zephyr-sdk-$SDK_VERSION"
 export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
 export XDG_CACHE_HOME="\$ZEPHYR_WS/.cache"
 export XDG_CONFIG_HOME="\$ZEPHYR_WS/.config"
 export XDG_DATA_HOME="\$ZEPHYR_WS/.local/share"
 export PIP_CACHE_DIR="\$ZEPHYR_WS/.cache/pip"
 export PIP_REQUIRE_VIRTUALENV=1
+if [ -n "\${BASH_VERSION-}" ] && declare -f deactivate >/dev/null 2>&1; then
+  eval "_zws_orig_\$(declare -f deactivate)"
+  deactivate() {
+    if [ "\${1-}" != "nondestructive" ]; then
+      unset ZEPHYR_WS ZEPHYR_BASE ZEPHYR_SDK_INSTALL_DIR ZEPHYR_TOOLCHAIN_VARIANT \\
+            XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME PIP_CACHE_DIR PIP_REQUIRE_VIRTUALENV
+    fi
+    _zws_orig_deactivate "\$@"
+    if [ "\${1-}" != "nondestructive" ]; then unset -f _zws_orig_deactivate; fi
+  }
+fi
+# <<< zephyr-ws-env
 EOF
 
-# Workspace-local west defaults. Ignoring the CMake user package registry
-# keeps builds from picking up any Zephyr/SDK registered elsewhere on the host.
+# Kept for convenience: sourcing it just activates the venv.
+cat > "$WS/activate.sh" <<EOF
+# Source this file:  source "$WS/activate.sh"   (same as: source "$WS/.venv/bin/activate")
+source "\$(cd "\$(dirname "\${BASH_SOURCE[0]:-\$0}")" && pwd)/.venv/bin/activate"
+EOF
+
+# Workspace-local west defaults. The CMake user package registry is ignored so
+# builds never pick up a Zephyr/SDK registered elsewhere on the host; the SDK is
+# therefore passed explicitly, which also works without any env var set.
 west config build.board "$BOARD"
-west config build.cmake-args -- "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF"
+west config build.cmake-args -- "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DZEPHYR_SDK_INSTALL_DIR=$SDK_DIR"
 
 # ------------------------------------------------------------ 10. smoke build
 if [[ $DO_BUILD -eq 1 ]]; then
@@ -376,7 +398,7 @@ $(log "Workspace ready")
   Modules   : ${SELECTED[*]}
   SDK       : v$SDK_VERSION ($TOOLCHAIN)
 
-  source "$WS/activate.sh"
+  source "$WS/.venv/bin/activate"   # also sets ZEPHYR_BASE, ZEPHYR_SDK_INSTALL_DIR, ...
   cd "$APP" && west build && west flash
 EOF
 
