@@ -159,7 +159,25 @@ fi
 [[ -f "$WS/zephyr/west.yml" ]] || die "zephyr manifest missing; west init failed?"
 
 # ------------------------------------------------------ 6. resolve SoC/arch
-BOARD_YML="$(find "$WS/zephyr/boards" "$APP/boards" -name board.yml -path "*/${BOARD_NAME}/board.yml" 2>/dev/null | head -n1 || true)"
+# Match the name written in board.yml: the folder is not always named like the
+# board (qemu_cortex_m3 lives in boards/qemu/cortex_m3).
+BOARD_YML="$(python - "$BOARD_NAME" "$WS/zephyr/boards" "$APP/boards" <<'PYEOF'
+import os, sys, yaml
+name, roots = sys.argv[1], sys.argv[2:]
+for root in roots:
+    for dp, dn, fn in os.walk(root):
+        dn.sort()
+        if "board.yml" not in fn:
+            continue
+        path = os.path.join(dp, "board.yml")
+        with open(path) as f:
+            y = yaml.safe_load(f) or {}
+        boards = y.get("boards") or [y.get("board") or {}]
+        if any(b.get("name") == name for b in boards):
+            print(path)
+            sys.exit(0)
+PYEOF
+)"
 [[ -n "$BOARD_YML" ]] || die "board '$BOARD_NAME' not found in zephyr v$ZVER"
 VENDOR="$(grep -m1 -E '^[[:space:]]*vendor:' "$BOARD_YML" | awk '{print $2}')"
 if [[ -z "$SOC" ]]; then
