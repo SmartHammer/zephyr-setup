@@ -391,6 +391,7 @@ cat > "$WS/activate.sh" <<EOF
 # Source this file:  source "$WS/activate.sh"   (same as: source "$WS/.venv/bin/activate")
 source "\$(cd "\$(dirname "\${BASH_SOURCE[0]:-\$0}")" && pwd)/.venv/bin/activate"
 EOF
+chmod +x "$WS/activate.sh"
 
 # Workspace-local west defaults. The CMake user package registry is ignored so
 # builds never pick up a Zephyr/SDK registered elsewhere on the host; the SDK is
